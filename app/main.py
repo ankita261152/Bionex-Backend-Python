@@ -1,9 +1,11 @@
+import pathlib
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -117,4 +119,9 @@ app.include_router(sharing.router, prefix=f"{PREFIX}/sharing", tags=["sharing"])
 app.include_router(documents.router, prefix=f"{PREFIX}/documents", tags=["documents"])
 app.include_router(doctor.router, prefix=f"{PREFIX}/doctor", tags=["doctor"])
 app.include_router(admin.router, prefix=f"{PREFIX}/admin", tags=["admin"])
+
+# ── Static files ─────────────────────────────────────────────────────────────
+
+_static_dir = pathlib.Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=_static_dir, html=True), name="static")
 
