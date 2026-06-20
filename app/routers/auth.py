@@ -24,6 +24,7 @@ from app.schemas.user import (
     UserOut,
 )
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 from app.services.auth_service import (
     create_access_token,
     create_refresh_token,
@@ -94,6 +95,15 @@ def register(request: Request, payload: UserCreate, db: Session = Depends(get_db
 
     ip = request.client.host if request.client else None
     log_event(db, "REGISTER", "User", str(user.id), user.id, ip_address=ip)
+    track_event(
+        "user_registered",
+        visitor_id=str(user.id),
+        properties={
+            "user_role": user.role.value,
+            "registration_method": "phone",
+        },
+        ip=ip,
+    )
     return user
 
 
@@ -141,6 +151,15 @@ def login(request: Request, payload: UserLogin, db: Session = Depends(get_db)):
     refresh_token = create_refresh_token({"sub": str(user.id)})
     
     log_event(db, "LOGIN", "User", str(user.id), user.id, ip_address=ip_address)
+    track_event(
+        "user_logged_in",
+        visitor_id=str(user.id),
+        properties={
+            "user_role": user.role.value,
+            "requires_2fa": user.is_2fa_enabled,
+        },
+        ip=ip_address,
+    )
     
     return {
         "access_token": access_token,
@@ -256,6 +275,14 @@ def change_password(
         current_user.id,
         ip_address=ip,
     )
+    track_event(
+        "password_changed",
+        visitor_id=str(current_user.id),
+        properties={
+            "sessions_invalidated": True,
+        },
+        ip=ip,
+    )
     
     return {"message": "Password changed successfully. Please login again."}
 
@@ -332,10 +359,18 @@ def verify_2fa_setup(
     db.commit()
     
     log_event(db, "2FA_ENABLED", "User", str(current_user.id), current_user.id)
+    backup_codes_count = len(__import__("json").loads(totp_record.backup_codes))
+    track_event(
+        "two_factor_enabled",
+        visitor_id=str(current_user.id),
+        properties={
+            "backup_codes_count": backup_codes_count,
+        },
+    )
     
     return {
         "message": "2FA enabled successfully",
-        "remaining_backup_codes": len(__import__("json").loads(totp_record.backup_codes)),
+        "remaining_backup_codes": backup_codes_count,
     }
 
 
@@ -373,6 +408,11 @@ def disable_2fa(
         db.delete(totp_record)
         db.commit()
         log_event(db, "2FA_DISABLED", "User", str(current_user.id), current_user.id)
+        track_event(
+            "two_factor_disabled",
+            visitor_id=str(current_user.id),
+            properties={"disable_method": "totp"},
+        )
         return {"message": "2FA disabled successfully"}
     
     # Try backup code
@@ -385,6 +425,11 @@ def disable_2fa(
             totp_record.backup_codes = updated_codes
         db.commit()
         log_event(db, "2FA_DISABLED_VIA_BACKUP", "User", str(current_user.id), current_user.id)
+        track_event(
+            "two_factor_disabled",
+            visitor_id=str(current_user.id),
+            properties={"disable_method": "backup_code"},
+        )
         return {"message": "2FA disabled successfully using backup code"}
     
     raise HTTPException(
@@ -420,6 +465,14 @@ def unlock_account_admin(
     
     unlock_account(db, user)
     log_event(db, "ACCOUNT_UNLOCKED", "User", str(user.id), current_user.id)
+    track_event(
+        "account_unlocked",
+        visitor_id=str(current_user.id),
+        properties={
+            "unlocked_user_id": str(user.id),
+            "admin_user_id": str(current_user.id),
+        },
+    )
     
     return {"message": f"User {user.phone} unlocked successfully"}
 

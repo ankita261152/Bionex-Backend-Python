@@ -12,6 +12,7 @@ from app.models.patient import Patient
 from app.models.user import User
 from app.schemas.medical_record import MedicalRecordCreate, MedicalRecordOut
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -70,6 +71,17 @@ def create_record(
     db.refresh(record)
     ip = request.client.host if request.client else None
     log_event(db, "CREATE_RECORD", "MedicalRecord", str(record.id), current_user.id, ip_address=ip)
+    track_event(
+        "medical_record_created",
+        visitor_id=str(current_user.id),
+        properties={
+            "record_type": record.type.value,
+            "has_file_url": record.file_url is not None,
+            "has_notes": record.notes is not None,
+            "is_for_family_member": record.family_member_id is not None,
+        },
+        ip=ip,
+    )
     return record
 
 
@@ -96,7 +108,14 @@ def delete_record(
     db: Session = Depends(get_db),
 ):
     record = _get_record(record_id, patient, db)
+    record_type = record.type.value
     db.delete(record)
     db.commit()
     ip = request.client.host if request.client else None
     log_event(db, "DELETE_RECORD", "MedicalRecord", str(record_id), current_user.id, ip_address=ip)
+    track_event(
+        "medical_record_deleted",
+        visitor_id=str(current_user.id),
+        properties={"record_type": record_type},
+        ip=ip,
+    )

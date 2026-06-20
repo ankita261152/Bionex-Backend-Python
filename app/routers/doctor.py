@@ -29,6 +29,7 @@ from app.schemas.medical_record import MedicalRecordOut
 from app.schemas.medication import MedicationOut
 from app.schemas.patient import PatientOut
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -97,6 +98,16 @@ def view_records(
 
     ip = request.client.host if request.client else None
     log_event(db, "DOCTOR_VIEW_RECORDS", "MedicalRecord", None, current_user.id, ip_address=ip)
+    track_event(
+        "doctor_viewed_patient_records",
+        visitor_id=str(current_user.id),
+        properties={
+            "records_count": len(records),
+            "patient_id": str(perm.patient_id),
+            "scope": perm.scope or "records",
+        },
+        ip=ip,
+    )
     return records
 
 
@@ -116,6 +127,15 @@ def view_medications(
     )
     ip = request.client.host if request.client else None
     log_event(db, "DOCTOR_VIEW_MEDICATIONS", "Medication", None, current_user.id, ip_address=ip)
+    track_event(
+        "doctor_viewed_medications",
+        visitor_id=str(current_user.id),
+        properties={
+            "medications_count": len(medications),
+            "patient_id": str(perm.patient_id),
+        },
+        ip=ip,
+    )
     return medications
 
 
@@ -137,4 +157,15 @@ def end_session(
     )
     if session:
         session.session_end = datetime.now(timezone.utc)
+        duration = (session.session_end - session.session_start).total_seconds() if session.session_start else 0
+        records_accessed = json.loads(session.records_accessed or "[]")
         db.commit()
+        track_event(
+            "doctor_session_ended",
+            visitor_id=str(current_user.id),
+            properties={
+                "patient_id": str(session.patient_id),
+                "session_duration_seconds": int(duration),
+                "records_accessed_count": len(records_accessed),
+            },
+        )
