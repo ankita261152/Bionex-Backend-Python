@@ -15,6 +15,7 @@ from app.models.document import Document
 from app.models.user import User
 from app.schemas.document import DocumentOut
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 settings = get_settings()
 UPLOADS_DIR = Path(settings.UPLOADS_DIR).resolve()
@@ -100,6 +101,17 @@ def upload_document(
 
     ip = request.client.host if request.client else None
     log_event(db, "UPLOAD_DOCUMENT", "Document", str(document.id), current_user.id, ip_address=ip)
+    track_event(
+        "document_uploaded",
+        visitor_id=str(current_user.id),
+        properties={
+            "content_type": document.content_type or "",
+            "file_extension": extension,
+            "size_bytes": document.size_bytes,
+            "has_description": document.description is not None,
+        },
+        ip=ip,
+    )
     return document
 
 
@@ -136,6 +148,15 @@ def download_document(
     if not file_path.exists() or not file_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document file not found")
 
+    track_event(
+        "document_downloaded",
+        visitor_id=str(current_user.id),
+        properties={
+            "content_type": document.content_type or "",
+            "file_size_bytes": document.size_bytes,
+            "document_id": str(document.id),
+        },
+    )
     return FileResponse(
         path=str(file_path),
         filename=document.original_filename,
@@ -163,3 +184,12 @@ def delete_document(
 
     ip = request.client.host if request.client else None
     log_event(db, "DELETE_DOCUMENT", "Document", str(document.id), current_user.id, ip_address=ip)
+    track_event(
+        "document_deleted",
+        visitor_id=str(current_user.id),
+        properties={
+            "content_type": document.content_type or "",
+            "document_id": str(document.id),
+        },
+        ip=ip,
+    )

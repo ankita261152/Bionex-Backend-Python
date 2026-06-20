@@ -14,6 +14,7 @@ from app.models.payment import Payment, PaymentStatus
 from app.models.user import User
 from app.schemas.lab_order import LabOrderCreate, LabOrderOut
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -83,6 +84,18 @@ def book_order(
 
     ip = request.client.host if request.client else None
     log_event(db, "BOOK_LAB_ORDER", "LabOrder", str(order.id), current_user.id, ip_address=ip)
+    track_event(
+        "lab_order_booked",
+        visitor_id=str(current_user.id),
+        properties={
+            "lab_test_id": str(payload.lab_test_id),
+            "collection_type": payload.collection_type.value,
+            "is_for_family_member": payload.family_member_id is not None,
+            "has_scheduled_date": payload.scheduled_date is not None,
+            "payment_amount": float(test.price) if test.price else 0,
+        },
+        ip=ip,
+    )
     return order
 
 
@@ -109,9 +122,19 @@ def cancel_order(
             status_code=400,
             detail=f"Cannot cancel an order in '{order.status}' status",
         )
+    previous_status = order.status.value
     order.status = OrderStatus.CANCELLED
     db.commit()
     db.refresh(order)
     ip = request.client.host if request.client else None
     log_event(db, "CANCEL_LAB_ORDER", "LabOrder", str(order.id), current_user.id, ip_address=ip)
+    track_event(
+        "lab_order_cancelled",
+        visitor_id=str(current_user.id),
+        properties={
+            "lab_test_id": str(order.lab_test_id),
+            "previous_status": previous_status,
+        },
+        ip=ip,
+    )
     return order

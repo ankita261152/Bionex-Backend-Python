@@ -12,6 +12,7 @@ from app.models.patient import Patient
 from app.models.user import User
 from app.schemas.medication import MedicationCreate, MedicationOut, MedicationUpdate
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -66,6 +67,18 @@ def create_medication(
     db.refresh(med)
     ip = request.client.host if request.client else None
     log_event(db, "CREATE_MEDICATION", "Medication", str(med.id), current_user.id, ip_address=ip)
+    track_event(
+        "medication_added",
+        visitor_id=str(current_user.id),
+        properties={
+            "has_dosage": med.dosage is not None,
+            "has_frequency": med.frequency is not None,
+            "has_start_date": med.start_date is not None,
+            "has_end_date": med.end_date is not None,
+            "is_for_family_member": med.family_member_id is not None,
+        },
+        ip=ip,
+    )
     return med
 
 
@@ -88,15 +101,27 @@ def update_medication(
     db: Session = Depends(get_db),
 ):
     med = _get_medication(med_id, patient, db)
+    previous_is_active = med.is_active
     # Only allow specific fields to be updated (security: prevent injection)
     allowed_fields = {'name', 'dosage', 'frequency', 'start_date', 'end_date', 'is_active', 'notes'}
+    updated_fields = []
     for field, value in payload.model_dump(exclude_none=True).items():
         if field in allowed_fields:
             setattr(med, field, value)
+            updated_fields.append(field)
     db.commit()
     db.refresh(med)
     ip = request.client.host if request.client else None
     log_event(db, "UPDATE_MEDICATION", "Medication", str(med.id), current_user.id, ip_address=ip)
+    track_event(
+        "medication_updated",
+        visitor_id=str(current_user.id),
+        properties={
+            "fields_updated": ",".join(updated_fields),
+            "is_active_changed": med.is_active != previous_is_active,
+        },
+        ip=ip,
+    )
     return med
 
 
@@ -113,3 +138,8 @@ def delete_medication(
     db.commit()
     ip = request.client.host if request.client else None
     log_event(db, "DELETE_MEDICATION", "Medication", str(med_id), current_user.id, ip_address=ip)
+    track_event(
+        "medication_deleted",
+        visitor_id=str(current_user.id),
+        ip=ip,
+    )

@@ -12,6 +12,7 @@ from app.models.medication import Medication
 from app.models.patient import Patient
 from app.models.reminder import Reminder, ReminderLog
 from app.models.user import User
+from app.services.pendo_service import track_event
 from app.schemas.reminder import (
     ReminderCreate,
     ReminderLogCreate,
@@ -69,6 +70,15 @@ def create_reminder(
     db.add(reminder)
     db.commit()
     db.refresh(reminder)
+    track_event(
+        "reminder_created",
+        visitor_id=str(current_user.id),
+        properties={
+            "frequency": reminder.frequency.value,
+            "has_custom_days": reminder.days_of_week is not None,
+            "reminder_time": str(reminder.time),
+        },
+    )
     return reminder
 
 
@@ -118,6 +128,15 @@ def log_reminder(
     db.add(entry)
     db.commit()
     db.refresh(entry)
+    track_event(
+        "reminder_status_logged",
+        visitor_id=str(current_user.id),
+        properties={
+            "status": payload.status.value,
+            "scheduled_date": payload.scheduled_date,
+            "medication_id": str(reminder.medication_id),
+        },
+    )
     return entry
 
 

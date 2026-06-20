@@ -22,6 +22,7 @@ from app.schemas.lab_order import LabOrderOut, LabOrderStatusUpdate
 from app.schemas.lab_test import LabTestOut
 from app.schemas.payment import PaymentOut
 from app.schemas.user import UserOut
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -66,6 +67,7 @@ def update_order_status(
     if not order:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Order not found")
 
+    auto_created_record = False
     order.status = payload.status
     if payload.report_url:
         order.report_url = payload.report_url
@@ -81,9 +83,20 @@ def update_order_status(
                 file_url=payload.report_url,
             )
             db.add(record)
+            auto_created_record = True
 
     db.commit()
     db.refresh(order)
+    track_event(
+        "lab_order_status_updated",
+        visitor_id=str(_.id),
+        properties={
+            "new_status": payload.status.value,
+            "has_report_url": payload.report_url is not None,
+            "order_id": str(order.id),
+            "auto_created_medical_record": auto_created_record,
+        },
+    )
     return order
 
 

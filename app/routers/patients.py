@@ -10,6 +10,7 @@ from app.models.user import User
 from app.schemas.patient import PatientOut, PatientUpdate
 from app.schemas.user import UserOut
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -44,11 +45,22 @@ def update_my_profile(
         'emergency_contact_name',
         'emergency_contact_phone'
     }
+    updated_fields = []
     for field, value in payload.model_dump(exclude_none=True).items():
         if field in allowed_fields:
             setattr(patient, field, value)
+            updated_fields.append(field)
     db.commit()
     db.refresh(patient)
     ip = request.client.host if request.client else None
     log_event(db, "UPDATE_PROFILE", "Patient", str(patient.id), current_user.id, ip_address=ip)
+    track_event(
+        "patient_profile_updated",
+        visitor_id=str(current_user.id),
+        properties={
+            "fields_updated": ",".join(updated_fields),
+            "has_emergency_contact": bool(patient.emergency_contact_name),
+        },
+        ip=ip,
+    )
     return patient

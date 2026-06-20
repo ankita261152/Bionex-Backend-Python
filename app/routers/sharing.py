@@ -32,6 +32,7 @@ from app.schemas.access_permission import (
     SharingInitiate,
 )
 from app.services.audit_service import log_event
+from app.services.pendo_service import track_event
 from app.services.sharing_service import (
     approve_permission,
     create_doctor_access_request,
@@ -71,6 +72,16 @@ def initiate_sharing(
     )
     ip = request.client.host if request.client else None
     log_event(db, "SHARING_INITIATED", "AccessPermission", str(perm.id), current_user.id, ip_address=ip)
+    track_event(
+        "sharing_initiated",
+        visitor_id=str(current_user.id),
+        properties={
+            "scope": payload.scope or "records",
+            "is_for_family_member": payload.family_member_id is not None,
+            "doctor_user_id": str(payload.doctor_user_id),
+        },
+        ip=ip,
+    )
     return perm
 
 
@@ -92,12 +103,22 @@ def revoke_sharing(
     if perm.request_status not in (RequestStatus.APPROVED, RequestStatus.PENDING):
         raise HTTPException(status_code=400, detail="Nothing to revoke")
 
+    previous_status = perm.request_status.value
     perm.request_status = RequestStatus.REVOKED
     perm.access_token = None
     db.commit()
     db.refresh(perm)
     ip = request.client.host if request.client else None
     log_event(db, "SHARING_REVOKED", "AccessPermission", str(perm_id), current_user.id, ip_address=ip)
+    track_event(
+        "sharing_revoked",
+        visitor_id=str(current_user.id),
+        properties={
+            "previous_status": previous_status,
+            "scope": perm.scope or "records",
+        },
+        ip=ip,
+    )
     return perm
 
 
@@ -126,6 +147,15 @@ def doctor_request_access(
     )
     ip = request.client.host if request.client else None
     log_event(db, "ACCESS_REQUESTED", "AccessPermission", str(perm.id), current_user.id, ip_address=ip)
+    track_event(
+        "doctor_access_requested",
+        visitor_id=str(current_user.id),
+        properties={
+            "scope": payload.scope or "records",
+            "patient_id": str(patient.id),
+        },
+        ip=ip,
+    )
     return perm
 
 
@@ -151,6 +181,15 @@ def approve_request(
     perm = approve_permission(db, perm)
     ip = request.client.host if request.client else None
     log_event(db, "ACCESS_APPROVED", "AccessPermission", str(perm_id), current_user.id, ip_address=ip)
+    track_event(
+        "access_request_approved",
+        visitor_id=str(current_user.id),
+        properties={
+            "scope": perm.scope or "records",
+            "doctor_user_id": str(perm.granted_to_user_id),
+        },
+        ip=ip,
+    )
     return perm
 
 
@@ -175,6 +214,15 @@ def reject_request(
     db.refresh(perm)
     ip = request.client.host if request.client else None
     log_event(db, "ACCESS_REJECTED", "AccessPermission", str(perm_id), current_user.id, ip_address=ip)
+    track_event(
+        "access_request_rejected",
+        visitor_id=str(current_user.id),
+        properties={
+            "scope": perm.scope or "records",
+            "doctor_user_id": str(perm.granted_to_user_id),
+        },
+        ip=ip,
+    )
     return perm
 
 

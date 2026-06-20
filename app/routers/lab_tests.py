@@ -10,6 +10,7 @@ from app.dependencies import get_current_user, require_admin
 from app.models.lab_test import LabTest
 from app.models.user import User
 from app.schemas.lab_test import LabTestCreate, LabTestOut, LabTestUpdate
+from app.services.pendo_service import track_event
 
 router = APIRouter()
 
@@ -42,12 +43,20 @@ def get_lab_test(
 def create_lab_test(
     payload: LabTestCreate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ):
     test = LabTest(**payload.model_dump())
     db.add(test)
     db.commit()
     db.refresh(test)
+    track_event(
+        "lab_test_created",
+        visitor_id=str(admin.id),
+        properties={
+            "test_category": test.category or "",
+            "test_price": float(test.price) if test.price else 0,
+        },
+    )
     return test
 
 
@@ -56,15 +65,25 @@ def update_lab_test(
     test_id: UUID,
     payload: LabTestUpdate,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ):
     test = db.query(LabTest).filter(LabTest.id == test_id).first()
     if not test:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab test not found")
+    updated_fields = []
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(test, field, value)
+        updated_fields.append(field)
     db.commit()
     db.refresh(test)
+    track_event(
+        "lab_test_updated",
+        visitor_id=str(admin.id),
+        properties={
+            "test_id": str(test.id),
+            "fields_updated": ",".join(updated_fields),
+        },
+    )
     return test
 
 
@@ -72,7 +91,7 @@ def update_lab_test(
 def delete_lab_test(
     test_id: UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ):
     test = db.query(LabTest).filter(LabTest.id == test_id).first()
     if not test:
@@ -80,3 +99,8 @@ def delete_lab_test(
     # Soft-delete
     test.is_active = False
     db.commit()
+    track_event(
+        "lab_test_deactivated",
+        visitor_id=str(admin.id),
+        properties={"test_id": str(test.id)},
+    )
