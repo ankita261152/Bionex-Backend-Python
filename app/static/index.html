@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Bionex</title>
+<script>
+(function(apiKey){
+    (function(p,e,n,d,o){var v,w,x,y,z;o=p[d]=p[d]||{};o._q=o._q||[];
+    v=['initialize','identify','updateOptions','pageLoad','track','trackAgent'];for(w=0,x=v.length;w<x;++w)(function(m){
+    o[m]=o[m]||function(){o._q[m===v[0]?'unshift':'push']([m].concat([].slice.call(arguments,0)));};})(v[w]);
+    y=e.createElement(n);y.async=!0;y.src='https://cdn.pendo.io/agent/static/'+apiKey+'/pendo.js';
+    z=e.getElementsByTagName(n)[0];z.parentNode.insertBefore(y,z);})(window,document,'script','pendo');
+})('38cef92e-ed9f-43f3-afbc-8b3e69147a60');
+</script>
+<script>
+// Initialize Pendo with an anonymous visitor on page load.
+// Empty visitor.id lets the SDK resolve from cookies/localStorage if available,
+// otherwise it falls back to a new anonymous visitor.
+pendo.initialize({
+  visitor: {
+    id: ''
+  }
+});
+
+// Call this function after a successful login to identify the signed-in user.
+// Pass the user object returned by the /api/v1/auth/login + profile endpoints.
+function pendoIdentifyUser(user) {
+  pendo.identify({
+    visitor: {
+      id:                   user.id,
+      email:                user.email,
+      full_name:            user.name,
+      phone:                user.phone,
+      role:                 user.role,
+      isActive:             user.is_active,
+      isLocked:             user.is_locked,
+      is2faEnabled:         user.is_2fa_enabled,
+      failedLoginAttempts:  user.failed_login_attempts,
+      lastPasswordChange:   user.last_password_change,
+      passwordExpiresAt:    user.password_expires_at,
+      createdAt:            user.created_at,
+      updatedAt:            user.updated_at
+    }
+  });
+}
+
+// Call this function on sign-out to reset to a fresh anonymous visitor.
+function pendoClearSession() {
+  pendo.clearSession();
+}
+</script>
+</head>
+<body>
+</body>
+</html>
